@@ -173,6 +173,19 @@ mini-claude-py               # Launch directly
 | Budget Control | USD/turns/abort | USD + turn limits |
 | Code Size | 500k+ lines | ~5500 lines (TS) / ~5000 lines (Python) |
 
+## Benchmark: Same Model, Head-to-Head with Claude Code
+
+With DeepSeek-V4.1-Flash as the model, we compared mini claude (commit `a7c6978`) with the official Claude Code 2.1.332 on four public benchmarks: **pass rates are on par, within the margin of error, and mini claude costs 27–44% less per task.**
+
+| Benchmark | Claude Code | mini claude | mini cheaper per task |
+|--------|-----:|-----:|-----:|
+| SWE-bench Verified Mini (46 tasks × 3 runs) | 64.5% | 68.1% | 38% |
+| Terminal-Bench 2.0 (89 tasks) | 15.7% | 21.3% | 44% |
+| miniF2F-test (244 tasks) | 89.8% | 86.9% | 40% |
+| AutomationBench (150-task sample) | 42.0% | 42.0% | 27% |
+
+> Same model and endpoint, same turn and time limits, web tools disabled for both, run with Harbor 0.27.0. Method, confidence intervals, and limitations: [16. Benchmark](https://windy3f3f3f3f.github.io/claude-code-from-scratch/#/en/docs/16-benchmark).
+
 ## Core Capabilities
 
 - **Agent Loop**: Automatically calls tools, processes results, iterates until done

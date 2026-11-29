@@ -19,4 +19,5 @@
 - **Summary**
   - [13. Architecture Comparison & Next Steps](/en/docs/13-whats-next.md)
   - [14. Testing Guide](/en/docs/14-testing.md)
+  - [16. Benchmark vs Claude Code](/en/docs/16-benchmark.md)
 - [how-claude-code-works ↗](https://windy3f3f3f3f.github.io/how-claude-code-works/#/en/)

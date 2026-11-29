@@ -197,6 +197,19 @@ mini-claude-py               # 直接启动
 | 预算控制 | USD/轮次/abort 三维 | USD + 轮次限制 |
 | 代码量 | 50 万+ 行 | ~5500 行（TS）/ ~5000 行（Python） |
 
+## 📊 实测：同一个模型下对比 Claude Code
+
+用 DeepSeek-V4.1-Flash 作模型，在四个公开 bench 上对比 mini claude（commit `a7c6978`）和官方 Claude Code 2.1.332：**两者通过率在误差范围内不相上下，mini claude 每题便宜 27% 到 44%。**
+
+| bench | Claude Code | mini claude | mini 每题便宜 |
+|------|-----:|-----:|-----:|
+| SWE-bench Verified Mini（46 题 × 3 次） | 64.5% | 68.1% | 38% |
+| Terminal-Bench 2.0（89 题） | 15.7% | 21.3% | 44% |
+| miniF2F-test（244 题） | 89.8% | 86.9% | 40% |
+| AutomationBench（抽样 150 题） | 42.0% | 42.0% | 27% |
+
+> 两边用同一个模型和接口、同样的轮数与时间上限、都禁用联网工具，测评框架是 Harbor 0.27.0。方法、置信区间和局限见 [16. 实测对比](https://windy3f3f3f3f.github.io/claude-code-from-scratch/#/docs/16-benchmark)。
+
 ## ⚡ 核心能力
 
 - **Agent 循环**：自动调用工具、处理结果、持续迭代，直到任务完成

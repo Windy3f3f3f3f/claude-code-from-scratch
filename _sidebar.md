@@ -19,4 +19,5 @@
 - **总结**
   - [13. 架构对比与下一步](docs/13-whats-next.md)
   - [14. 功能测试指南](docs/14-testing.md)
+  - [16. 实测：同模型对比 Claude Code](docs/16-benchmark.md)
 - [how-claude-code-works ↗](https://windy3f3f3f3f.github.io/how-claude-code-works/)
