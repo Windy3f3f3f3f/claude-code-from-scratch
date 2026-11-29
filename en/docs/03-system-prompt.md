@@ -316,7 +316,7 @@ def build_user_context_reminder() -> str:
 | Claude Code | mini-claude | Reason |
 |------------|-------------|--------|
 | Static/Dynamic cache boundary | static/dynamic split + cache_control on static block | See [Chapter 7: Prefix Caching](07-context.md) |
-| CLAUDE.md 5-layer discovery + .claude subdirectory | Traverse upward from CWD + .claude/rules/ | Covers common scenarios |
+| CLAUDE.md 5-layer discovery + .claude subdirectory | Traverse upward from CWD + .claude/rules/ + lazy subdirectory loading on `read_file` | Covers monorepo workflows without breaking prefix cache |
 | @include directive | Supports @./path, @~/path, @/path | Full implementation |
 | Anti-pattern inoculation (3 rules) | Fully preserved | Huge impact on output quality |
 | Blast radius framework | Fully preserved | Security cannot be simplified |
@@ -434,6 +434,91 @@ export function loadClaudeMd(): string {
   return claudeMd + rules;
 }
 ```
+
+### Lazy Subdirectory CLAUDE.md Loading
+
+In a monorepo, loading every subdirectory's `CLAUDE.md` upfront wastes tokens on modules the user never touches. Just like real Claude Code, mini-claude only walks upward from `cwd` at startup; when the model calls `read_file` on a file inside a subdirectory, it walks from that file's directory up to (excluding) `cwd`, resolves `@include` directives in any unseen `CLAUDE.md`, and appends them outer-to-inner as `<system-reminder>` blocks at the end of that `tool_result`:
+
+<!-- tabs:start -->
+#### **TypeScript**
+```typescript
+// prompt.ts -- Lazy subdirectory CLAUDE.md loading on read_file
+export function findNestedClaudeMd(
+  filePath: string,
+  loadedPaths: Set<string>,
+  cwd?: string
+): string {
+  const root = safeRealpath(cwd ?? process.cwd());
+  const absFile = safeRealpath(resolve(root, filePath));
+  let dir = dirname(absFile);
+  const blocks: string[] = [];
+
+  while (true) {
+    const rel = relative(root, dir);
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) break;
+    const candidate = join(dir, "CLAUDE.md");
+    if (!loadedPaths.has(candidate) && existsSync(candidate)) {
+      if (statSync(candidate).isFile()) {
+        if (candidate === absFile) {
+          loadedPaths.add(candidate);  // Don't echo when reading CLAUDE.md itself
+        } else {
+          let content = readFileSync(candidate, "utf-8");
+          loadedPaths.add(candidate);
+          content = resolveIncludes(content, dir, new Set([candidate]));
+          blocks.unshift(`<system-reminder>\nContents of ${candidate}:\n\n${content}\n</system-reminder>`);
+        }
+      }
+    }
+    const parent = resolve(dir, "..");
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return blocks.join("\n\n");
+}
+```
+#### **Python**
+```python
+# prompt.py -- Lazy subdirectory CLAUDE.md loading on read_file
+def find_nested_claude_md(
+    file_path: str,
+    loaded_paths: set[str],
+    cwd: Path | None = None,
+) -> str:
+    root = (cwd or Path.cwd()).resolve()
+    raw_file = Path(file_path)
+    abs_file = (raw_file if raw_file.is_absolute() else root / raw_file).resolve()
+    d = abs_file.parent
+    blocks: list[str] = []
+
+    while True:
+        if d == root:
+            break
+        try:
+            d.relative_to(root)
+        except ValueError:
+            break
+        candidate = d / "CLAUDE.md"
+        key = str(candidate)
+        if key not in loaded_paths and candidate.is_file():
+            if candidate == abs_file:
+                loaded_paths.add(key)  # Don't echo when reading CLAUDE.md itself
+            else:
+                content = candidate.read_text()
+                loaded_paths.add(key)
+                content = _resolve_includes(content, d, {key})
+                blocks.insert(0, f"<system-reminder>\nContents of {key}:\n\n{content}\n</system-reminder>")
+        parent = d.parent
+        if parent == d:
+            break
+        d = parent
+    return "\n\n".join(blocks)
+```
+<!-- tabs:end -->
+
+Three implementation details matter here:
+- **Appended after `persistLargeResult`**: even when a read file exceeds 30 KB and gets spilled to disk, the `<system-reminder>` stays intact on the tool result without polluting the persisted file;
+- **Per-session dedup, reset on clear/compact**: `loadedNestedClaudeMd` injects each subdirectory `CLAUDE.md` at most once per context, and resets on `/clear`, plan clear-and-execute, and full `/compact` so rules can be reloaded after compaction drops earlier messages;
+- **Zero prefix-cache invalidation**: reminders are strictly appended to the latest `tool_result` without mutating the system prompt or prior turns.
 
 ---
 

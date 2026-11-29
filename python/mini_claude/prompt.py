@@ -178,6 +178,54 @@ def load_claude_md() -> str:
     return claude_md + rules
 
 
+def find_nested_claude_md(
+    file_path: str,
+    loaded_paths: set[str],
+    cwd: Path | None = None,
+) -> str:
+    """Walk from a read file's directory up to (excluding) cwd, returning any
+    unseen subdirectory CLAUDE.md files wrapped as <system-reminder> blocks
+    in outer-to-inner order. Mutates loaded_paths for per-session dedup."""
+    root = (cwd or Path.cwd()).resolve()
+    raw_file = Path(file_path)
+    abs_file = (raw_file if raw_file.is_absolute() else root / raw_file).resolve()
+    d = abs_file.parent
+    blocks: list[str] = []
+
+    while True:
+        if d == root:
+            break
+        try:
+            d.relative_to(root)
+        except ValueError:
+            break
+
+        candidate = d / "CLAUDE.md"
+        key = str(candidate)
+        if key not in loaded_paths and candidate.is_file():
+            try:
+                # Skip echoing if the model explicitly read this CLAUDE.md itself
+                if candidate == abs_file:
+                    loaded_paths.add(key)
+                else:
+                    content = candidate.read_text()
+                    loaded_paths.add(key)
+                    content = _resolve_includes(content, d, {key})
+                    blocks.insert(
+                        0,
+                        f"<system-reminder>\nContents of {key}:\n\n{content}\n</system-reminder>",
+                    )
+            except Exception:
+                pass
+
+        parent = d.parent
+        if parent == d:
+            break
+        d = parent
+
+    return "\n\n".join(blocks)
+
+
 def get_git_context() -> str:
     """Get git branch, recent commits, and status."""
     try:

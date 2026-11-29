@@ -68,7 +68,7 @@ from .ui import (
     stop_spinner,
 )
 from .session import save_session
-from .prompt import build_system_prompt, build_static_system_prompt, build_dynamic_system_context, build_user_context_reminder, load_claude_md
+from .prompt import build_system_prompt, build_static_system_prompt, build_dynamic_system_context, build_user_context_reminder, load_claude_md, find_nested_claude_md
 from .subagent import get_sub_agent_config
 from .mcp_client import McpManager
 
@@ -253,6 +253,9 @@ class Agent:
 
         # Read-before-edit: track file read timestamps (absolutePath → mtime)
         self._read_file_state: dict[str, float] = {}
+
+        # Lazy nested CLAUDE.md tracking: absolute paths already injected via <system-reminder>
+        self._loaded_nested_claude_md: set[str] = set()
 
         # MCP integration
         self._mcp_manager = McpManager()
@@ -498,6 +501,7 @@ class Agent:
         self.total_cache_read_tokens = 0
         self.total_cache_creation_tokens = 0
         self.last_input_token_count = 0
+        self._loaded_nested_claude_md.clear()
         print_info("Conversation cleared.")
 
     def show_cost(self) -> None:
@@ -991,6 +995,7 @@ class Agent:
         if last_user_msg.get("role") == "user":
             self._anthropic_messages.append(last_user_msg)
         self.last_input_token_count = 0
+        self._loaded_nested_claude_md.clear()
 
     async def _compact_openai(self) -> None:
         # Invariant: caller must ensure the last message is a plain user-text
@@ -1018,6 +1023,7 @@ class Agent:
         if last_user_msg.get("role") == "user":
             self._openai_messages.append(last_user_msg)
         self.last_input_token_count = 0
+        self._loaded_nested_claude_md.clear()
 
     # ─── Multi-tier compression pipeline ──────────────────────
 
@@ -1190,6 +1196,17 @@ class Agent:
             f"You can use read_file to see the full result.]\n\n"
             f"Preview (first 200 lines):\n{preview}"
         )
+
+    def _finalize_tool_result(self, tool_name: str, inp: dict, raw: str) -> str:
+        """Persist large results first, then append any newly discovered
+        subdirectory CLAUDE.md files as <system-reminder> blocks."""
+        res = self._persist_large_result(tool_name, raw)
+        file_path = inp.get("file_path") if isinstance(inp, dict) else None
+        if tool_name == "read_file" and not raw.startswith("Error") and isinstance(file_path, str):
+            nested = find_nested_claude_md(file_path, self._loaded_nested_claude_md)
+            if nested:
+                return f"{res}\n\n{nested}"
+        return res
 
     # ─── Execute tool (handles agent/skill/plan mode internally) ─────
 
@@ -1367,6 +1384,7 @@ IMPORTANT: When your plan is complete, you MUST call exit_plan_mode. Do NOT ask 
         if self.use_openai:
             self._openai_messages.append({"role": "system", "content": self._system_prompt})
         self.last_input_token_count = 0
+        self._loaded_nested_claude_md.clear()
 
     async def _execute_agent_tool(self, inp: dict) -> str:
         agent_type = inp.get("type", "general")
@@ -1575,7 +1593,7 @@ IMPORTANT: When your plan is complete, you MUST call exit_plan_mode. Do NOT ask 
                 early_task = early_executions.get(tu.id)
                 if early_task:
                     raw = await early_task
-                    res = self._persist_large_result(tu.name, raw)
+                    res = self._finalize_tool_result(tu.name, inp, raw)
                     print_tool_result(tu.name, res)
                     tool_results.append({"type": "tool_result", "tool_use_id": tu.id, "content": res})
                     continue
@@ -1604,7 +1622,7 @@ IMPORTANT: When your plan is complete, you MUST call exit_plan_mode. Do NOT ask 
                             self._confirmed_paths.add(perm["message"])
 
                 raw = await self._execute_tool_call(tu.name, inp)
-                res = self._persist_large_result(tu.name, raw)
+                res = self._finalize_tool_result(tu.name, inp, raw)
                 print_tool_result(tu.name, res)
 
                 if self._context_cleared:
@@ -1835,12 +1853,12 @@ IMPORTANT: When your plan is complete, you MUST call exit_plan_mode. Do NOT ask 
                 if batch["concurrent"]:
                     async def _run_oai_safe(ct_item: dict) -> tuple[dict, str]:
                         raw = await self._execute_tool_call(ct_item["fn"], ct_item["inp"])
-                        res = self._persist_large_result(ct_item["fn"], raw)
-                        print_tool_result(ct_item["fn"], res)
-                        return ct_item, res
+                        return ct_item, raw
 
                     results = await asyncio.gather(*[_run_oai_safe(ct) for ct in batch["items"]])
-                    for ct_item, res in results:
+                    for ct_item, raw in results:
+                        res = self._finalize_tool_result(ct_item["fn"], ct_item["inp"], raw)
+                        print_tool_result(ct_item["fn"], res)
                         self._openai_messages.append({"role": "tool", "tool_call_id": ct_item["tc"]["id"], "content": res})
                 else:
                     for ct in batch["items"]:
@@ -1848,7 +1866,7 @@ IMPORTANT: When your plan is complete, you MUST call exit_plan_mode. Do NOT ask 
                             self._openai_messages.append({"role": "tool", "tool_call_id": ct["tc"]["id"], "content": ct["result"]})
                             continue
                         raw = await self._execute_tool_call(ct["fn"], ct["inp"])
-                        res = self._persist_large_result(ct["fn"], raw)
+                        res = self._finalize_tool_result(ct["fn"], ct["inp"], raw)
                         print_tool_result(ct["fn"], res)
 
                         if self._context_cleared:

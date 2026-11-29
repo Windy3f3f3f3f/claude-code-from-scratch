@@ -18,7 +18,7 @@ import {
   stopSpinner,
 } from "./ui.js";
 import { saveSession } from "./session.js";
-import { buildSystemPrompt, buildStaticSystemPrompt, buildDynamicSystemContext, buildUserContextReminder, loadClaudeMd } from "./prompt.js";
+import { buildSystemPrompt, buildStaticSystemPrompt, buildDynamicSystemContext, buildUserContextReminder, loadClaudeMd, findNestedClaudeMd } from "./prompt.js";
 import { getSubAgentConfig, type SubAgentType } from "./subagent.js";
 import {
   startMemoryPrefetch, formatMemoriesForInjection,
@@ -245,6 +245,9 @@ export class Agent {
 
   // Read-before-edit: track file read timestamps (absolutePath → mtimeMs)
   private readFileState: Map<string, number> = new Map();
+
+  // Lazy nested CLAUDE.md tracking: absolute paths already injected via <system-reminder>
+  private loadedNestedClaudeMd: Set<string> = new Set();
 
   // Memory recall state — semantic prefetch per user turn. The handle lives
   // on the instance so a recall that settles after this turn's last API call
@@ -531,6 +534,7 @@ export class Agent {
     this.totalCacheReadTokens = 0;
     this.totalCacheCreationTokens = 0;
     this.lastInputTokenCount = 0;
+    this.loadedNestedClaudeMd.clear();
     printInfo("Conversation cleared.");
   }
 
@@ -1074,6 +1078,7 @@ export class Agent {
     ];
     if (lastUserMsg.role === "user") this.anthropicMessages.push(lastUserMsg);
     this.lastInputTokenCount = 0;
+    this.loadedNestedClaudeMd.clear();
   }
 
   private async compactOpenAI(): Promise<void> {
@@ -1101,6 +1106,7 @@ export class Agent {
     ];
     if ((lastUserMsg as any).role === "user") this.openaiMessages.push(lastUserMsg);
     this.lastInputTokenCount = 0;
+    this.loadedNestedClaudeMd.clear();
   }
 
   // ─── Multi-tier compression pipeline ──────────────────────
@@ -1332,6 +1338,22 @@ export class Agent {
     // this only guards against pathological previews (e.g. a single
     // multi-hundred-KB line). Order matters — see issue #6.
     return truncateResult(`[Result too large (${sizeKB} KB, ${lines.length} lines). Full output saved to ${filepath}. You can use read_file to see the full result.]\n\nPreview (first 200 lines):\n${preview}`);
+  }
+
+  // Persist large results first, then append any newly discovered subdirectory
+  // CLAUDE.md files as <system-reminder> blocks (after persistence so a large
+  // file's truncation never drops the nested instructions).
+  private finalizeToolResult(
+    toolName: string,
+    input: Record<string, any>,
+    raw: string
+  ): string {
+    const res = this.persistLargeResult(toolName, raw);
+    if (toolName === "read_file" && !raw.startsWith("Error") && typeof input.file_path === "string") {
+      const nested = findNestedClaudeMd(input.file_path, this.loadedNestedClaudeMd);
+      if (nested) return `${res}\n\n${nested}`;
+    }
+    return res;
   }
 
   // ─── Memory prefetch lifecycle (shared by both backends) ────
@@ -1569,6 +1591,7 @@ IMPORTANT: When your plan is complete, you MUST call exit_plan_mode. Do NOT ask 
       this.openaiMessages.push({ role: "system", content: this.systemPrompt });
     }
     this.lastInputTokenCount = 0;
+    this.loadedNestedClaudeMd.clear();
   }
 
   private async executeAgentTool(input: Record<string, any>): Promise<string> {
@@ -1748,7 +1771,7 @@ IMPORTANT: When your plan is complete, you MUST call exit_plan_mode. Do NOT ask 
         const earlyPromise = earlyExecutions.get(toolUse.id);
         if (earlyPromise) {
           const raw = await earlyPromise;
-          const res = this.persistLargeResult(toolUse.name, raw);
+          const res = this.finalizeToolResult(toolUse.name, input, raw);
           printToolResult(toolUse.name, res);
           toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: res });
           continue;
@@ -1779,7 +1802,7 @@ IMPORTANT: When your plan is complete, you MUST call exit_plan_mode. Do NOT ask 
         }
 
         const raw = await this.executeToolCall(toolUse.name, input);
-        const res = this.persistLargeResult(toolUse.name, raw);
+        const res = this.finalizeToolResult(toolUse.name, input, raw);
         printToolResult(toolUse.name, res);
 
         if (this.contextCleared) {
@@ -2027,12 +2050,12 @@ IMPORTANT: When your plan is complete, you MUST call exit_plan_mode. Do NOT ask 
           const results = await Promise.all(
             batch.items.map(async (ct) => {
               const raw = await this.executeToolCall(ct.fnName, ct.input);
-              const res = this.persistLargeResult(ct.fnName, raw);
-              printToolResult(ct.fnName, res);
-              return { ct, res };
+              return { ct, raw };
             })
           );
-          for (const { ct, res } of results) {
+          for (const { ct, raw } of results) {
+            const res = this.finalizeToolResult(ct.fnName, ct.input, raw);
+            printToolResult(ct.fnName, res);
             this.openaiMessages.push({ role: "tool", tool_call_id: ct.tc.id, content: res });
           }
         } else {
@@ -2042,7 +2065,7 @@ IMPORTANT: When your plan is complete, you MUST call exit_plan_mode. Do NOT ask 
               continue;
             }
             const raw = await this.executeToolCall(ct.fnName, ct.input);
-            const res = this.persistLargeResult(ct.fnName, raw);
+            const res = this.finalizeToolResult(ct.fnName, ct.input, raw);
             printToolResult(ct.fnName, res);
 
             if (this.contextCleared) {

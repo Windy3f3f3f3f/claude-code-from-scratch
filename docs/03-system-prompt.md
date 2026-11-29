@@ -316,7 +316,7 @@ def build_user_context_reminder() -> str:
 | Claude Code | mini-claude | 理由 |
 |------------|-------------|------|
 | Static/Dynamic 缓存边界 | 拆静态/动态 + 静态块打 `cache_control` | 见[第 7 章：前缀缓存](07-context.md) |
-| CLAUDE.md 5 层发现 + .claude 子目录 | 从 CWD 向上遍历 + .claude/rules/ | 覆盖常见场景 |
+| CLAUDE.md 5 层发现 + .claude 子目录 | 从 CWD 向上遍历 + .claude/rules/ + `read_file` 子目录懒加载 | 覆盖 monorepo 常见场景且不破缓存 |
 | @include 指令 | 支持 @./path、@~/path、@/path | 完整实现 |
 | 反模式接种（3 条规则） | 完整保留 | 对输出质量影响极大 |
 | 爆炸半径框架 | 完整保留 | 安全性不能简化 |
@@ -434,6 +434,91 @@ export function loadClaudeMd(): string {
   return claudeMd + rules;
 }
 ```
+
+### 子目录 CLAUDE.md 按需懒加载
+
+在 monorepo 中，把所有子目录的 `CLAUDE.md` 在启动时一股脑塞进上下文既浪费 token 又不相关。和真实 Claude Code 一样，mini-claude 只在启动时向上加载 `cwd` 及其父目录的 `CLAUDE.md`；当模型调用 `read_file` 读入某个子目录里的文件时，再从该文件所在目录向上扫描到 `cwd`（不含 `cwd`），把尚未加载过的子目录 `CLAUDE.md`（同样解析 `@include`）按「由外到内」顺序包成 `<system-reminder>` 追加到本次 `tool_result` 末尾：
+
+<!-- tabs:start -->
+#### **TypeScript**
+```typescript
+// prompt.ts — read_file 触发的子目录 CLAUDE.md 懒加载
+export function findNestedClaudeMd(
+  filePath: string,
+  loadedPaths: Set<string>,
+  cwd?: string
+): string {
+  const root = safeRealpath(cwd ?? process.cwd());
+  const absFile = safeRealpath(resolve(root, filePath));
+  let dir = dirname(absFile);
+  const blocks: string[] = [];
+
+  while (true) {
+    const rel = relative(root, dir);
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) break;
+    const candidate = join(dir, "CLAUDE.md");
+    if (!loadedPaths.has(candidate) && existsSync(candidate)) {
+      if (statSync(candidate).isFile()) {
+        if (candidate === absFile) {
+          loadedPaths.add(candidate);  // 直接读 CLAUDE.md 本身时不重复回显
+        } else {
+          let content = readFileSync(candidate, "utf-8");
+          loadedPaths.add(candidate);
+          content = resolveIncludes(content, dir, new Set([candidate]));
+          blocks.unshift(`<system-reminder>\nContents of ${candidate}:\n\n${content}\n</system-reminder>`);
+        }
+      }
+    }
+    const parent = resolve(dir, "..");
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return blocks.join("\n\n");
+}
+```
+#### **Python**
+```python
+# prompt.py — read_file 触发的子目录 CLAUDE.md 懒加载
+def find_nested_claude_md(
+    file_path: str,
+    loaded_paths: set[str],
+    cwd: Path | None = None,
+) -> str:
+    root = (cwd or Path.cwd()).resolve()
+    raw_file = Path(file_path)
+    abs_file = (raw_file if raw_file.is_absolute() else root / raw_file).resolve()
+    d = abs_file.parent
+    blocks: list[str] = []
+
+    while True:
+        if d == root:
+            break
+        try:
+            d.relative_to(root)
+        except ValueError:
+            break
+        candidate = d / "CLAUDE.md"
+        key = str(candidate)
+        if key not in loaded_paths and candidate.is_file():
+            if candidate == abs_file:
+                loaded_paths.add(key)  # 直接读 CLAUDE.md 本身时不重复回显
+            else:
+                content = candidate.read_text()
+                loaded_paths.add(key)
+                content = _resolve_includes(content, d, {key})
+                blocks.insert(0, f"<system-reminder>\nContents of {key}:\n\n{content}\n</system-reminder>")
+        parent = d.parent
+        if parent == d:
+            break
+        d = parent
+    return "\n\n".join(blocks)
+```
+<!-- tabs:end -->
+
+这里有三个关键工程细节：
+- **追加在 `persistLargeResult` 之后**：就算被读的文件超过 30 KB 被落盘截断，追加在末尾的 `<system-reminder>` 依然完整送达，也不会污染磁盘上的原输出；
+- **按会话去重，清空或压缩后重置**：`loadedNestedClaudeMd` 保证同一子目录只注入一次，而 `/clear`、Plan 模式清空重写、完整 `/compact` 之后会清空该集合，确保压缩丢掉旧提醒后再次读到该目录还能重新注入；
+- **零缓存破坏**：全程只往最新的 `tool_result` 末尾追加，不回改前面任何一条消息或系统提示词，前缀缓存完全不受影响。
 
 ---
 

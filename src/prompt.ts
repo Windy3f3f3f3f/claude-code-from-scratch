@@ -1,5 +1,5 @@
-import { readFileSync, existsSync, readdirSync } from "fs";
-import { join, resolve, dirname } from "path";
+import { readFileSync, existsSync, readdirSync, realpathSync, statSync } from "fs";
+import { join, resolve, dirname, relative, isAbsolute } from "path";
 import { execSync } from "child_process";
 import * as os from "os";
 import { buildMemoryPromptSection } from "./memory.js";
@@ -94,6 +94,63 @@ export function loadClaudeMd(): string {
     ? "\n\n# Project Instructions (CLAUDE.md)\n" + parts.join("\n\n---\n\n")
     : "";
   return claudeMd + rules;
+}
+
+// ─── Lazy nested CLAUDE.md loader (on read_file) ────────────
+// Subdirectory CLAUDE.md files below cwd are NOT loaded at startup — loading
+// every subdir upfront would bloat the prompt in monorepos. Instead, when the
+// model reads a file in a subdirectory, we walk from that file's directory up
+// to (but excluding) cwd, collect any unseen CLAUDE.md files outer-to-inner,
+// and append them as <system-reminder> blocks to the tool result without
+// touching the cached prompt prefix.
+
+function safeRealpath(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+}
+
+export function findNestedClaudeMd(
+  filePath: string,
+  loadedPaths: Set<string>,
+  cwd?: string
+): string {
+  const root = safeRealpath(cwd ?? process.cwd());
+  const absFile = safeRealpath(resolve(root, filePath));
+  let dir = dirname(absFile);
+  const blocks: string[] = [];
+
+  while (true) {
+    const rel = relative(root, dir);
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) break;
+
+    const candidate = join(dir, "CLAUDE.md");
+    if (!loadedPaths.has(candidate) && existsSync(candidate)) {
+      try {
+        if (statSync(candidate).isFile()) {
+          // Skip echoing if the model explicitly read this CLAUDE.md itself
+          if (candidate === absFile) {
+            loadedPaths.add(candidate);
+          } else {
+            let content = readFileSync(candidate, "utf-8");
+            loadedPaths.add(candidate);
+            content = resolveIncludes(content, dir, new Set([candidate]));
+            blocks.unshift(
+              `<system-reminder>\nContents of ${candidate}:\n\n${content}\n</system-reminder>`
+            );
+          }
+        }
+      } catch {}
+    }
+
+    const parent = resolve(dir, "..");
+    if (parent === dir) break;
+    dir = parent;
+  }
+
+  return blocks.join("\n\n");
 }
 
 // ─── Git context ─────────────────────────────────────────────
