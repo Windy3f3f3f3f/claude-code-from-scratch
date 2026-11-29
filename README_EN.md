@@ -10,6 +10,8 @@
 <p align="center">
   <a href="https://windy3f3f3f3f.github.io/claude-code-from-scratch/#/en/"><strong>📘 Read Tutorial Online →</strong></a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="https://windy3f3f3f3f.github.io/claude-code-from-scratch/film/?lang=en"><strong>🎬 Explainer Film</strong></a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="./README.md">中文</a>
 </p>
 
@@ -26,6 +28,14 @@ This isn't a demo — it's a **step-by-step tutorial**. Follow along, write a fe
 **And it holds its own.** On the same model (DeepSeek-V4.1-Flash), it matches the official Claude Code 2.1.332 within the margin of error on four public benchmarks — SWE-bench Verified, Terminal-Bench 2.0, miniF2F, and AutomationBench — while costing 27–44% less per task (numbers in the Benchmark section below).
 
 <video src="https://github.com/user-attachments/assets/4f6597e2-6ea3-45ae-8a6b-77662c4e9540" width="100%" autoplay loop muted playsinline></video>
+
+## 🎬 Start with the explainer film: Inside mini claude
+
+**[▶ Watch online](https://windy3f3f3f3f.github.io/claude-code-from-scratch/film/?lang=en)**: an interactive explainer in 8 scenes, about 11 minutes, in English or Chinese.
+
+It follows one conversation through this repository's source: the module map, the main loop, starting tools while the reply is still streaming, permissions and guardrails, caching and compaction, extensions, and autonomy and the teaching core. The code on the right is the repository's own source (commit a7c6978), with line numbers you can check. The last scene is a tour of the tutorial: every chapter is clickable, topics the film covers are tagged with their scene, and it shows how to run any chapter's teaching snapshot with one command.
+
+Step through, go back, or autoplay; press `L` to switch language and `O` to see all scenes. To see how the real Claude Code does it, the sister project [How Claude Code Works](https://github.com/Windy3f3f3f3f/how-claude-code-works) has an explainer film too, built from real captured traffic.
 
 ## Benchmark: Same Model, Head-to-Head with Claude Code
 

@@ -1,4 +1,5 @@
 - [首页](/)
+- [🎬 动画讲解](https://windy3f3f3f3f.github.io/claude-code-from-scratch/film/?lang=zh)
 - [引言：从一个空循环开始](docs/00-introduction.md)
 - **Phase 1: 构建一个可用的 Coding Agent**
   - [1. Agent Loop — 核心循环](docs/01-agent-loop.md)

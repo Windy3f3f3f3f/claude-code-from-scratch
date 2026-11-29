@@ -1,4 +1,5 @@
 - [Home](/en/)
+- [🎬 Explainer film](https://windy3f3f3f3f.github.io/claude-code-from-scratch/film/?lang=en)
 - [Introduction: Building from an Empty Loop](/en/docs/00-introduction.md)
 - **Phase 1: Build a Working Coding Agent**
   - [1. Agent Loop — Core Loop](/en/docs/01-agent-loop.md)

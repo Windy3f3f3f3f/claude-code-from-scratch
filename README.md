@@ -15,6 +15,8 @@
 
 [**📘 在线阅读教程 →**](https://windy3f3f3f3f.github.io/claude-code-from-scratch/)
 &nbsp;&nbsp;|&nbsp;&nbsp;
+[**🎬 动画讲解**](https://windy3f3f3f3f.github.io/claude-code-from-scratch/film/?lang=zh)
+&nbsp;&nbsp;|&nbsp;&nbsp;
 [📘 Read Tutorial (English) →](https://windy3f3f3f3f.github.io/claude-code-from-scratch/#/en/)
 &nbsp;&nbsp;|&nbsp;&nbsp;
 [English](./README_EN.md)
@@ -38,6 +40,14 @@
 <div align="center">
   <video src="https://github.com/user-attachments/assets/4f6597e2-6ea3-45ae-8a6b-77662c4e9540" width="100%" autoplay loop muted playsinline></video>
 </div>
+
+## 🎬 先看动画讲解：mini claude 架构拆解
+
+**[▶ 在线观看](https://windy3f3f3f3f.github.io/claude-code-from-scratch/film/?lang=zh)**：一支可交互的讲解片，8 场、约 11 分钟，中文 / English 可切换。
+
+沿着一次对话走一遍本仓库的源码：模块全景、对话主循环、流式抢跑、权限与护栏、缓存与压缩、扩展、自治与教学主干。右侧的代码就是仓库原文（提交 a7c6978），行号可以直接对照。最后一场是教程导览：每一章都能直接点开，片中讲过的主题标出了对应场次，还写了怎样用一条命令跑起任一章的教学快照。
+
+可以翻页、回看、自动播放；按 `L` 切换中英文，按 `O` 打开全部场景。想看真正的 Claude Code 怎么做，姊妹项目 [How Claude Code Works](https://github.com/Windy3f3f3f3f/how-claude-code-works) 也有一支讲解片，用本机真实抓包拆开它的主循环、缓存、权限和压缩。
 
 ## 📊 实测：同一个模型下对比 Claude Code
 
