@@ -83,6 +83,7 @@ REPL commands:
   /loop [interval] <prompt>  Re-run a prompt on an interval (5m/2h) or self-paced
   /memory             List saved memories
   /skills             List available skills
+  /mcp                List connected MCP servers and tools
   /<skill-name>       Invoke a skill (e.g. /commit "fix types")
 
 Examples:
@@ -188,9 +189,22 @@ async function runRepl(agent: Agent) {
 
   printWelcome();
 
+  let stdinClosed = false;
+  let busy = false;
+  rl.on("close", () => {
+    stdinClosed = true;
+    if (!busy) agent.close().finally(() => process.exit(0));
+  });
+
   const askQuestion = (): void => {
+    if (stdinClosed) {
+      agent.close().finally(() => process.exit(0));
+      return;
+    }
+    busy = false;
     printUserPrompt();
     rl.once("line", async (line) => {
+      busy = true;
       const input = line.trim();
       sigintCount = 0;
 
@@ -280,6 +294,11 @@ async function runRepl(agent: Agent) {
             console.log(`    ${tag} (${s.source}) — ${s.description}`);
           }
         }
+        askQuestion();
+        return;
+      }
+      if (input === "/mcp") {
+        await agent.showMcp();
         askQuestion();
         return;
       }

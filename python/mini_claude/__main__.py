@@ -187,7 +187,10 @@ async def run_repl(agent: Agent) -> None:
                 print_info(f"{len(skills)} skills:")
                 for s in skills:
                     tag = f"/{s.name}" if s.user_invocable else s.name
-                    print(f"    {tag} ({s.source}) — {s.description}")
+                    print(f"    {s.name if not s.user_invocable else tag} ({s.source}) — {s.description}")
+            continue
+        if inp == "/mcp":
+            await agent.show_mcp()
             continue
 
         # Skill invocation: /<skill-name> [args]
@@ -253,6 +256,7 @@ REPL commands:
   /loop [interval] <prompt>  Re-run a prompt on an interval (5m/2h) or self-paced
   /memory             List saved memories
   /skills             List available skills
+  /mcp                List connected MCP servers and tools
   /<skill-name>       Invoke a skill (e.g. /commit "fix types")
 
 Examples:

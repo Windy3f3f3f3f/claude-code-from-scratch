@@ -46,6 +46,21 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   }
 }
 
+// Expand Claude Code's ${VAR} and ${VAR:-default} syntax in .mcp.json strings.
+export function expandMcpVars(
+  value: string,
+  env: Record<string, string | undefined> = process.env
+): string {
+  return value.replace(
+    /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g,
+    (_m, name: string, fallback?: string) => {
+      const v = env[name];
+      if (v !== undefined && v !== "") return v;
+      return fallback !== undefined ? fallback : "";
+    }
+  );
+}
+
 // ─── Single MCP connection (one per server) ─────────────────
 
 class McpConnection {
@@ -58,8 +73,15 @@ class McpConnection {
 
   /** Spawn the server process and wire up JSON-RPC over stdio. */
   async connect(): Promise<void> {
-    const env = { ...process.env, ...(this.config.env || {}) };
-    this.process = spawn(this.config.command, this.config.args || [], {
+    const expandedEnv: Record<string, string> = {};
+    for (const [k, v] of Object.entries(this.config.env || {})) {
+      expandedEnv[k] = expandMcpVars(String(v), process.env);
+    }
+    const env = { ...process.env, ...expandedEnv };
+    const command = expandMcpVars(this.config.command, env);
+    const args = (this.config.args || []).map((a) => expandMcpVars(String(a), env));
+
+    this.process = spawn(command, args, {
       stdio: ["pipe", "pipe", "pipe"],
       env,
     });
@@ -83,11 +105,16 @@ class McpConnection {
       }
     });
 
-    // Surface stderr as warnings (don't crash)
+    // Surface stderr as warnings (don't crash); guard stdin against EPIPE if spawn fails
     this.process.stderr?.on("data", () => {});
+    this.process.stdin?.on("error", () => {});
 
     this.process.on("error", (err) => {
       console.error(`[mcp:${this.serverName}] process error: ${err.message}`);
+      for (const [, { reject }] of this.pending) {
+        reject(new Error(`MCP server '${this.serverName}' spawn error: ${err.message}`));
+      }
+      this.pending.clear();
     });
 
     this.process.on("exit", (code) => {
@@ -224,6 +251,18 @@ export class McpManager {
     const conn = this.connections.get(serverName);
     if (!conn) throw new Error(`MCP server '${serverName}' not connected`);
     return conn.callTool(toolName, args);
+  }
+
+  /** Summary of connected servers and their tool counts (for /mcp). */
+  getStatus(): Array<{ name: string; tools: string[] }> {
+    const out: Array<{ name: string; tools: string[] }> = [];
+    for (const [name] of this.connections) {
+      out.push({
+        name,
+        tools: this.tools.filter((t) => t.serverName === name).map((t) => t.name),
+      });
+    }
+    return out;
   }
 
   /** Disconnect all servers. */

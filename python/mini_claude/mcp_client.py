@@ -13,9 +13,26 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
+
+_VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+
+
+def expand_mcp_vars(value: str, env: dict[str, str] | None = None) -> str:
+    """Expand Claude Code's ${VAR} and ${VAR:-default} syntax in .mcp.json strings."""
+    src = os.environ if env is None else env
+
+    def _sub(m: re.Match) -> str:
+        val = src.get(m.group(1), "")
+        if val != "":
+            return val
+        fallback = m.group(2)
+        return fallback if fallback is not None else ""
+
+    return _VAR_RE.sub(_sub, value)
 
 
 # ─── Single MCP connection (one per server) ──────────────────
@@ -37,9 +54,12 @@ class McpConnection:
 
     async def connect(self) -> None:
         """Spawn the server process."""
-        merged_env = {**os.environ, **self.env}
+        expanded_env = {k: expand_mcp_vars(str(v), dict(os.environ)) for k, v in self.env.items()}
+        merged_env = {**os.environ, **expanded_env}
+        command = expand_mcp_vars(self.command, merged_env)
+        args = [expand_mcp_vars(str(a), merged_env) for a in self.args]
         self._process = await asyncio.create_subprocess_exec(
-            self.command, *self.args,
+            command, *args,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -51,24 +71,31 @@ class McpConnection:
     async def _read_loop(self) -> None:
         """Read newline-delimited JSON-RPC responses from stdout."""
         assert self._process and self._process.stdout
-        while True:
-            line = await self._process.stdout.readline()
-            if not line:
-                break
-            try:
-                msg = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            msg_id = msg.get("id")
-            if msg_id is not None and msg_id in self._pending:
-                fut = self._pending.pop(msg_id)
-                if "error" in msg:
-                    e = msg["error"]
-                    fut.set_exception(
-                        RuntimeError(f"MCP error {e.get('code')}: {e.get('message')}")
-                    )
-                else:
-                    fut.set_result(msg.get("result"))
+        try:
+            while True:
+                line = await self._process.stdout.readline()
+                if not line:
+                    break
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                msg_id = msg.get("id")
+                if msg_id is not None and msg_id in self._pending:
+                    fut = self._pending.pop(msg_id)
+                    if "error" in msg:
+                        e = msg["error"]
+                        fut.set_exception(
+                            RuntimeError(f"MCP error {e.get('code')}: {e.get('message')}")
+                        )
+                    else:
+                        fut.set_result(msg.get("result"))
+        finally:
+            # Server exited or closed stdout: fail any pending requests immediately
+            for fut in list(self._pending.values()):
+                if not fut.done():
+                    fut.set_exception(RuntimeError(f"MCP server '{self.server_name}' exited"))
+            self._pending.clear()
 
     async def _send_request(self, method: str, params: dict | None = None) -> Any:
         """Send a JSON-RPC request and wait for response."""
@@ -215,6 +242,16 @@ class McpManager:
         if not conn:
             raise RuntimeError(f"MCP server '{server_name}' not connected")
         return await conn.call_tool(tool_name, args)
+
+    def get_status(self) -> list[dict]:
+        """Summary of connected servers and their tool names (for /mcp)."""
+        return [
+            {
+                "name": name,
+                "tools": [t["name"] for t in self._tools if t.get("serverName") == name],
+            }
+            for name in self._connections
+        ]
 
     async def disconnect_all(self) -> None:
         """Disconnect all servers."""

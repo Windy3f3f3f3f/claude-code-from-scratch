@@ -51,7 +51,7 @@ Users only need to declare MCP servers in a configuration file, and the Agent co
 }
 ```
 
-You can also use `.mcp.json` in the project root, with the same format. Servers from all three configuration sources are merged and connected together; same-name servers are overridden by later reads.
+You can also use `.mcp.json` in the project root, with the same format (`command`, `args`, and `env` values support `${VAR}` and `${VAR:-default}` environment-variable expansion; type `/mcp` in the REPL to inspect connected servers and tools). Servers from all three configuration sources are merged and connected together; same-name servers are overridden by later reads.
 
 ## Our Implementation
 

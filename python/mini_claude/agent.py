@@ -439,8 +439,7 @@ class Agent:
 
     # ─── Main entry point ────────────────────────────────────
 
-    async def chat(self, user_message: str) -> None:
-        # Lazily connect to MCP servers on first chat (main agent only)
+    async def _ensure_mcp(self) -> None:
         if not self._mcp_initialized and not self.is_sub_agent:
             self._mcp_initialized = True
             try:
@@ -450,6 +449,21 @@ class Agent:
                     self.tools = self.tools + mcp_defs
             except Exception as e:
                 print(f"[mcp] Init failed: {e}", flush=True)
+
+    async def show_mcp(self) -> None:
+        await self._ensure_mcp()
+        servers = self._mcp_manager.get_status()
+        if not servers:
+            print_info("No MCP servers connected.")
+            return
+        print_info(f"{len(servers)} MCP server(s) connected:")
+        for s in servers:
+            tools_str = ", ".join(s["tools"]) if s["tools"] else "(none)"
+            print(f"    {s['name']} ({len(s['tools'])} tools): {tools_str}")
+
+    async def chat(self, user_message: str) -> None:
+        # Lazily connect to MCP servers on first chat (main agent only)
+        await self._ensure_mcp()
 
         self._aborted = False
         coro = self._chat_openai(user_message) if self.use_openai else self._chat_anthropic(user_message)

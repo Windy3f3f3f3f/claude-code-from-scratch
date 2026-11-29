@@ -463,8 +463,7 @@ export class Agent {
     return { input: this.totalInputTokens, output: this.totalOutputTokens };
   }
 
-  async chat(userMessage: string): Promise<void> {
-    // Lazily connect to MCP servers on first chat (main agent only)
+  private async ensureMcp(): Promise<void> {
     if (!this.mcpInitialized && !this.isSubAgent) {
       this.mcpInitialized = true;
       try {
@@ -477,6 +476,24 @@ export class Agent {
         console.error(`[mcp] Init failed: ${err.message}`);
       }
     }
+  }
+
+  async showMcp(): Promise<void> {
+    await this.ensureMcp();
+    const servers = this.mcpManager.getStatus();
+    if (servers.length === 0) {
+      printInfo("No MCP servers connected.");
+      return;
+    }
+    printInfo(`${servers.length} MCP server(s) connected:`);
+    for (const s of servers) {
+      console.log(`    ${s.name} (${s.tools.length} tools): ${s.tools.join(", ") || "(none)"}`);
+    }
+  }
+
+  async chat(userMessage: string): Promise<void> {
+    // Lazily connect to MCP servers on first chat (main agent only)
+    await this.ensureMcp();
     this.abortController = new AbortController();
     try {
       if (this.useOpenAI) {
