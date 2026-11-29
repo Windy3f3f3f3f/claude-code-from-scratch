@@ -17,15 +17,28 @@
 
 ---
 
-> ⚖️ **Disclaimer**: This is a learning project that rewrites Claude Code's core from scratch, following Claude Code's publicly observable behavior and common agent patterns. It makes **no guarantee** of matching Claude Code's real internal implementation. "Claude Code" is a trademark of Anthropic; this project is not affiliated with Anthropic.
-
 **Claude Code runs to hundreds of thousands of lines. Too much to read?**
 
 This project rewrites the core of Claude Code from scratch in **~5000 lines** (TypeScript and Python versions): Agent Loop, 13 tools (parallel + streaming execution), 4-tier context compression, semantic memory recall, skills, multi-agent, MCP integration. It follows Claude Code's publicly observable behavior, and each step spells out where it differs from the real thing.
 
 This isn't a demo — it's a **step-by-step tutorial**. Follow along, write a few thousand lines yourself, and you'll grasp how a Coding Agent actually works without wading through hundreds of thousands of lines. And every code chapter runs with a single command and no API key (see the "Every Chapter Runs" section below).
 
+**And it holds its own.** On the same model (DeepSeek-V4.1-Flash), it matches the official Claude Code 2.1.332 within the margin of error on four public benchmarks — SWE-bench Verified, Terminal-Bench 2.0, miniF2F, and AutomationBench — while costing 27–44% less per task (numbers in the Benchmark section below).
+
 <video src="https://github.com/user-attachments/assets/4f6597e2-6ea3-45ae-8a6b-77662c4e9540" width="100%" autoplay loop muted playsinline></video>
+
+## Benchmark: Same Model, Head-to-Head with Claude Code
+
+With DeepSeek-V4.1-Flash as the model, we compared mini claude (commit `a7c6978`) with the official Claude Code 2.1.332 on four public benchmarks: **pass rates are on par, within the margin of error, and mini claude costs 27–44% less per task.**
+
+| Benchmark | Claude Code | mini claude | mini cheaper per task |
+|--------|-----:|-----:|-----:|
+| SWE-bench Verified Mini (46 tasks × 3 runs) | 64.5% | 68.1% | 38% |
+| Terminal-Bench 2.0 (89 tasks) | 15.7% | 21.3% | 44% |
+| miniF2F-test (244 tasks) | 89.8% | 86.9% | 40% |
+| AutomationBench (150-task sample) | 42.0% | 42.0% | 27% |
+
+> Same model and endpoint, same turn and time limits, web tools disabled for both, run with Harbor 0.27.0. Method, confidence intervals, and limitations: [16. Benchmark](https://windy3f3f3f3f.github.io/claude-code-from-scratch/#/en/docs/16-benchmark).
 
 ## Step-by-Step Tutorial
 
@@ -172,19 +185,6 @@ mini-claude-py               # Launch directly
 | MCP Integration | mcpClient.ts + dynamic tool discovery | McpManager + JSON-RPC over stdio |
 | Budget Control | USD/turns/abort | USD + turn limits |
 | Code Size | 500k+ lines | ~5500 lines (TS) / ~5000 lines (Python) |
-
-## Benchmark: Same Model, Head-to-Head with Claude Code
-
-With DeepSeek-V4.1-Flash as the model, we compared mini claude (commit `a7c6978`) with the official Claude Code 2.1.332 on four public benchmarks: **pass rates are on par, within the margin of error, and mini claude costs 27–44% less per task.**
-
-| Benchmark | Claude Code | mini claude | mini cheaper per task |
-|--------|-----:|-----:|-----:|
-| SWE-bench Verified Mini (46 tasks × 3 runs) | 64.5% | 68.1% | 38% |
-| Terminal-Bench 2.0 (89 tasks) | 15.7% | 21.3% | 44% |
-| miniF2F-test (244 tasks) | 89.8% | 86.9% | 40% |
-| AutomationBench (150-task sample) | 42.0% | 42.0% | 27% |
-
-> Same model and endpoint, same turn and time limits, web tools disabled for both, run with Harbor 0.27.0. Method, confidence intervals, and limitations: [16. Benchmark](https://windy3f3f3f3f.github.io/claude-code-from-scratch/#/en/docs/16-benchmark).
 
 ## Core Capabilities
 

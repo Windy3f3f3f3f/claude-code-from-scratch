@@ -27,17 +27,30 @@
 
 ---
 
-> ⚖️ **声明 / Disclaimer**：这是一个从零手写 Claude Code 的学习项目，照着 Claude Code 的公开可观察行为和通用 Agent 写法来做，**不保证**和 Claude Code 真实内部实现一致。"Claude Code" 是 Anthropic 的商标，本项目和 Anthropic 没有关联。
-
 **Claude Code 有几十万行代码，读不动？**
 
 本项目用 **约 5000 行代码**（TypeScript 和 Python 两个版本分别写），从零手写 Claude Code 的核心：Agent Loop、13 个工具（含并行执行 + 流式早期启动）、4 层上下文压缩、语义记忆召回、技能系统、多 Agent、MCP 集成。参照的是 Claude Code 的公开可观察行为，每一步都对着它讲清差异在哪。
 
 这不是 demo，是一份**分步教程**——13 章内容，跟着动手写几千行代码，从零理解一个 Coding Agent 的工作原理。而且每个代码章都能一条命令跑起来、不用 API key（见下方「每章代码都能跑」一节）。读完你就理解了 coding agent 的核心运作机制，无需啃那几十万行代码。
 
+**而且它真能干活。** 同样接 DeepSeek-V4.1-Flash，在 SWE-bench Verified、Terminal-Bench 2.0、miniF2F、AutomationBench 四个公开 bench 上，它和官方 Claude Code 2.1.332 的通过率在误差范围内不相上下，每题还便宜 27% 到 44%（数据见下方「实测」一节）。
+
 <div align="center">
   <video src="https://github.com/user-attachments/assets/4f6597e2-6ea3-45ae-8a6b-77662c4e9540" width="100%" autoplay loop muted playsinline></video>
 </div>
+
+## 📊 实测：同一个模型下对比 Claude Code
+
+用 DeepSeek-V4.1-Flash 作模型，在四个公开 bench 上对比 mini claude（commit `a7c6978`）和官方 Claude Code 2.1.332：**两者通过率在误差范围内不相上下，mini claude 每题便宜 27% 到 44%。**
+
+| bench | Claude Code | mini claude | mini 每题便宜 |
+|------|-----:|-----:|-----:|
+| SWE-bench Verified Mini（46 题 × 3 次） | 64.5% | 68.1% | 38% |
+| Terminal-Bench 2.0（89 题） | 15.7% | 21.3% | 44% |
+| miniF2F-test（244 题） | 89.8% | 86.9% | 40% |
+| AutomationBench（抽样 150 题） | 42.0% | 42.0% | 27% |
+
+> 两边用同一个模型和接口、同样的轮数与时间上限、都禁用联网工具，测评框架是 Harbor 0.27.0。方法、置信区间和局限见 [16. 实测对比](https://windy3f3f3f3f.github.io/claude-code-from-scratch/#/docs/16-benchmark)。
 
 ## 📖 分步教程
 
@@ -196,19 +209,6 @@ mini-claude-py               # 直接启动
 | MCP 集成 | mcpClient.ts + 动态工具发现 | McpManager + JSON-RPC over stdio |
 | 预算控制 | USD/轮次/abort 三维 | USD + 轮次限制 |
 | 代码量 | 50 万+ 行 | ~5500 行（TS）/ ~5000 行（Python） |
-
-## 📊 实测：同一个模型下对比 Claude Code
-
-用 DeepSeek-V4.1-Flash 作模型，在四个公开 bench 上对比 mini claude（commit `a7c6978`）和官方 Claude Code 2.1.332：**两者通过率在误差范围内不相上下，mini claude 每题便宜 27% 到 44%。**
-
-| bench | Claude Code | mini claude | mini 每题便宜 |
-|------|-----:|-----:|-----:|
-| SWE-bench Verified Mini（46 题 × 3 次） | 64.5% | 68.1% | 38% |
-| Terminal-Bench 2.0（89 题） | 15.7% | 21.3% | 44% |
-| miniF2F-test（244 题） | 89.8% | 86.9% | 40% |
-| AutomationBench（抽样 150 题） | 42.0% | 42.0% | 27% |
-
-> 两边用同一个模型和接口、同样的轮数与时间上限、都禁用联网工具，测评框架是 Harbor 0.27.0。方法、置信区间和局限见 [16. 实测对比](https://windy3f3f3f3f.github.io/claude-code-from-scratch/#/docs/16-benchmark)。
 
 ## ⚡ 核心能力
 
