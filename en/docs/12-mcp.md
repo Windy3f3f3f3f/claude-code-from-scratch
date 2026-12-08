@@ -53,6 +53,48 @@ Users only need to declare MCP servers in a configuration file, and the Agent co
 
 You can also use `.mcp.json` in the project root, with the same format (`command`, `args`, and `env` values support `${VAR}` and `${VAR:-default}` environment-variable expansion; type `/mcp` in the REPL to inspect connected servers and tools). Servers from all three configuration sources are merged and connected together; same-name servers are overridden by later reads.
 
+### Example: a remote server, Floo
+
+Not every MCP server is a local subprocess. Floo - build and run production web apps with your agent: hosting, Postgres, auth, scheduled jobs and storage, managed through MCP - is a remote server. There is nothing to spawn: it is already running at `https://api.getfloo.com/mcp`, over Streamable HTTP, and it authenticates with OAuth or an `Authorization: Bearer` header carrying your Floo API key. This repo's root `.mcp.json` declares it next to the local `test` server:
+
+```json
+{
+  "mcpServers": {
+    "floo": {
+      "type": "http",
+      "url": "https://api.getfloo.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${FLOO_KEY}"
+      }
+    }
+  }
+}
+```
+
+Set `FLOO_KEY` in your environment first (the `${VAR}` expansion described above applies to `headers` values too). A client that can speak Streamable HTTP then discovers Floo's 40 tools, among them `list_orgs`, `list_apps`, `create_app`, `plan_deploy`, `list_deploys`, `get_logs` and `set_env_var`, and registers them under the same three-segment names as any other server: `mcp__floo__list_apps`, `mcp__floo__create_app`, and so on. Ask the agent to create and deploy an app, and the calls route to Floo instead of a local process. Full Floo MCP documentation: https://getfloo.com/docs/guides/mcp
+
+Honest limitation: mini-claude as written in this chapter cannot connect to Floo yet. Its client is stdio only, and `McpManager.isValidConfig` in `src/mcp.ts` requires a string `command`, so a `url`-only entry like the one above is silently skipped when configs are merged. That is a transport gap, not a protocol gap: the JSON-RPC sequence is identical, only the pipe changes. Where the stdio client writes a line to `proc.stdin` and reads a line back from `proc.stdout`, an HTTP client POSTs the same message to the URL and reads the same response from the reply body:
+
+```typescript
+// Same initialize -> notifications/initialized -> tools/list -> tools/call
+// flow as connectMcp, over fetch instead of spawn + stdio.
+async function requestFloo(method: string, params?: unknown, id?: number) {
+  const res = await fetch("https://api.getfloo.com/mcp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${process.env.FLOO_KEY}`,
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", ...(id ? { id } : {}), method, params }),
+  });
+  if (!res.ok) throw new Error(`Floo MCP ${method}: HTTP ${res.status}`);
+  return res.json(); // notifications (no id) may return an empty / 202 reply
+}
+```
+
+Extending `McpConnection` with a second branch, chosen when the config has a `url` instead of a `command`, is the exercise this example leaves open: keep the `pending` map, the handshake, and the `mcp__floo__` prefix, and swap the transport underneath them.
+
 ## Our Implementation
 
 So far the agent's tools are all hardcoded in `tools.ts` — adding a new one means editing source. This chapter wires up MCP, a protocol that lets the agent mount external tools dynamically: declare a server and its tools plug in, without touching a line of agent logic. Relative to last chapter, it adds an `mcp.ts`, and the agent connects to the server on startup, merges its discovered tools (prefixed `mcp__`) into the tool list, and routes calls back to it:
